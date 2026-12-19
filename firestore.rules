@@ -1,0 +1,76 @@
+rules_version = '2';
+
+// People can only reach their own account, their own conversations and their own calls.
+// Anything not listed here is blocked.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isMe(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    // Signed-in people can look someone up by phone number, one result at a time.
+    match /users/{uid} {
+      allow get: if signedIn();
+      allow list: if signedIn() && request.query.limit <= 1;
+      allow create: if isMe(uid)
+        && request.resource.data.phoneNumber == request.auth.token.phone_number;
+      allow update: if isMe(uid)
+        && request.resource.data.phoneNumber == resource.data.phoneNumber;
+      allow delete: if isMe(uid);
+    }
+
+    // A conversation's id is the two people's ids joined with "_".
+    match /conversations/{convID} {
+      function inConversation() {
+        return signedIn()
+          && convID.split('_').size() == 2
+          && request.auth.uid in convID.split('_');
+      }
+
+      allow read: if signedIn() && request.auth.uid in resource.data.participants;
+      allow create: if inConversation()
+        && request.resource.data.participants.size() == 2
+        && request.resource.data.participants.toSet() == convID.split('_').toSet();
+      allow update: if inConversation()
+        && request.resource.data.participants.toSet() == resource.data.participants.toSet();
+
+      match /messages/{messageID} {
+        allow read: if inConversation();
+        allow create: if inConversation()
+          && isMe(request.resource.data.senderUID);
+      }
+    }
+
+    match /calls/{callID} {
+      function inCall(call) {
+        return signedIn()
+          && (call.callerUID == request.auth.uid || call.calleeUID == request.auth.uid);
+      }
+
+      allow read: if inCall(resource.data);
+      allow create: if isMe(request.resource.data.callerUID)
+        && request.resource.data.status == 'ringing';
+      allow update: if inCall(resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answerSDP', 'status']);
+
+      // Connection details each phone shares to set up the call. The caller's phone can
+      // write its first ones a moment before the call itself is saved.
+      match /{side}/{candidateID} {
+        function callPath() {
+          return /databases/$(database)/documents/calls/$(callID);
+        }
+
+        allow read: if signedIn() && inCall(get(callPath()).data);
+        allow create: if side in ['callerCandidates', 'calleeCandidates']
+          && isMe(request.resource.data.senderUID)
+          && (!exists(callPath()) || inCall(get(callPath()).data));
+      }
+    }
+  }
+}
