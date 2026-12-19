@@ -38,8 +38,8 @@ private let pages: [OnboardingPage] = [
         icon:     "bubble.left.and.bubble.right.fill",
         color:    .vxAccent,
         title:    "E2E Messaging",
-        subtitle: "Curve25519 · Forward secrecy.",
-        detail:   "Every message uses a fresh key pair. Even if your device is compromised, past messages stay private forever."
+        subtitle: "Curve25519 · A new key every time.",
+        detail:   "Every message is locked with its own new key before it leaves your phone."
     ),
     OnboardingPage(
         icon:     "phone.fill",

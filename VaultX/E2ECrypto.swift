@@ -3,8 +3,9 @@
 //  VaultX
 //
 //  Curve25519 ECDH + HKDF-SHA256 for end-to-end encrypted messaging.
-//  Each message uses an ephemeral Curve25519 key pair (ECIES) so that
-//  compromise of the identity key does not expose past messages.
+//  Each message uses an ephemeral Curve25519 key pair (ECIES), so no two
+//  messages share a key. This is not forward secrecy: anyone who gets the
+//  recipient's identity private key can open past messages sent to them.
 //
 //  Wire format stored in Firestore:
 //    cipherBase64       — AES-256-GCM(plaintext), base64
@@ -58,7 +59,7 @@ struct E2ECrypto {
         recipientPublicKey: Curve25519.KeyAgreement.PublicKey
     ) throws -> (cipherBase64: String, ephemeralKeyBase64: String) {
 
-        // 1. Ephemeral key pair — new every message for forward secrecy
+        // 1. Ephemeral key pair — new for every message, so each has its own AES key
         let ephemeralPrivate = Curve25519.KeyAgreement.PrivateKey()
         let ephemeralPublic  = ephemeralPrivate.publicKey
 
