@@ -13,6 +13,11 @@
 //    0x04  Custom: ChaCha20  — ChaCha20-Poly1305 only
 //    0x05  Custom: Cha→AES   — ChaCha20-Poly1305 → AES-256-GCM
 //
+//  Flag bit:
+//    0x80  set on the marker when the payload was encrypted with the enhanced
+//          (HKDF-SHA512) key, e.g. 0x83 = Maximum with enhanced key.
+//          Older data never has this bit set and may use either key.
+//
 //  Decrypt reads the first byte and chooses the correct algorithm automatically,
 //  so items encrypted at one level can still be decrypted after the user changes level.
 //
@@ -64,6 +69,9 @@ private enum LevelMarker: UInt8 {
     }
 }
 
+/// Set on the marker byte when the payload was encrypted with the enhanced key.
+private let enhancedKeyFlag: UInt8 = 0x80
+
 // MARK: - CryptoEngine
 
 struct CryptoEngine {
@@ -103,12 +111,8 @@ struct CryptoEngine {
         let payload: Data
 
         // Derive key with optional enhanced KDF (SHA-512) for custom mode
-        let effectiveKey: SymmetricKey
-        if level == .custom && EncryptionSettings.shared.customConfig.enhancedKDF {
-            effectiveKey = enhancedKey(from: key)
-        } else {
-            effectiveKey = key
-        }
+        let useEnhanced = level == .custom && EncryptionSettings.shared.customConfig.enhancedKDF
+        let effectiveKey = useEnhanced ? enhancedKey(from: key) : key
 
         switch marker {
 
@@ -137,7 +141,8 @@ struct CryptoEngine {
             payload        = try aesGCMEncrypt(chachaBlob, key: effectiveKey)
         }
 
-        return Data([marker.rawValue]) + payload
+        let markerByte = marker.rawValue | (useEnhanced ? enhancedKeyFlag : 0)
+        return Data([markerByte]) + payload
     }
 
     // MARK: - Decrypt (level-aware)
@@ -147,42 +152,56 @@ struct CryptoEngine {
         guard blob.count > 1 else { throw CryptoError.decryptionFailed }
 
         let markerByte = blob[blob.startIndex]
-        let payload    = blob.dropFirst()
+        let payload    = Data(blob.dropFirst())
 
-        guard let marker = LevelMarker(rawValue: markerByte) else {
+        guard let marker = LevelMarker(rawValue: markerByte & ~enhancedKeyFlag) else {
             // Legacy blob (no marker) — treat as AES-256-GCM
             return try aesGCMDecrypt(blob, key: key)
         }
 
-        // Re-derive enhanced key if the blob was encrypted with SHA-512 KDF.
-        // For simplicity we attempt both; enhanced key derivation is opt-in.
+        // Flagged data says exactly which key was used. Older unflagged data
+        // may have been encrypted with either key, so try both.
+        let candidates: [SymmetricKey]
+        if markerByte & enhancedKeyFlag != 0 {
+            candidates = [enhancedKey(from: key)]
+        } else {
+            candidates = [key, enhancedKey(from: key)]
+        }
+
+        for k in candidates {
+            if let result = try? decryptPayload(payload, marker: marker, key: k) {
+                return result
+            }
+        }
+
+        // A legacy unmarked blob can start with a byte that looks like a marker.
+        if let result = try? aesGCMDecrypt(blob, key: key) { return result }
+        throw CryptoError.decryptionFailed
+    }
+
+    /// Decrypts a payload (marker already removed) with one specific key.
+    private static func decryptPayload(_ payload: Data, marker: LevelMarker, key: SymmetricKey) throws -> Data {
         switch marker {
 
         case .standard:
             let key128 = SymmetricKey(data: key.withUnsafeBytes { Data($0).prefix(16) })
-            return try aesGCMDecrypt(Data(payload), key: key128)
+            return try aesGCMDecrypt(payload, key: key128)
 
         case .high:
-            // Try the standard key first, then enhanced (forward compat)
-            if let result = try? aesGCMDecrypt(Data(payload), key: key) { return result }
-            return try aesGCMDecrypt(Data(payload), key: enhancedKey(from: key))
+            return try aesGCMDecrypt(payload, key: key)
 
         case .maximum:
-            let k = key
-            let key2    = chachaKey(from: k)
-            let aesBlob = try chachaDecrypt(Data(payload), key: key2)
-            return try aesGCMDecrypt(aesBlob, key: k)
+            // ChaCha20 outer layer, then AES-256 inner layer
+            let aesBlob = try chachaDecrypt(payload, key: chachaKey(from: key))
+            return try aesGCMDecrypt(aesBlob, key: key)
 
         case .chacha:
-            // Try both key variants for forward compat
-            let key2 = chachaKey(from: key)
-            if let result = try? chachaDecrypt(Data(payload), key: key2) { return result }
-            return try chachaDecrypt(Data(payload), key: chachaKey(from: enhancedKey(from: key)))
+            return try chachaDecrypt(payload, key: chachaKey(from: key))
 
         case .chachaAndAES:
-            let key2       = chachaKey(from: key)
-            let chachaBlob = try aesGCMDecrypt(Data(payload), key: key)
-            return try chachaDecrypt(chachaBlob, key: key2)
+            // AES-256 outer layer, then ChaCha20 inner layer
+            let chachaBlob = try aesGCMDecrypt(payload, key: key)
+            return try chachaDecrypt(chachaBlob, key: chachaKey(from: key))
         }
     }
 
