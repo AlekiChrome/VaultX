@@ -24,13 +24,21 @@ struct ContentView: View {
     @StateObject private var callManager = CallManager()
 
     @State private var isUnlocked  = false
+    @State private var isSettingPIN = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
             if !authManager.hasPIN {
-                OnboardingView {
-                    isUnlocked = true
+                if isSettingPIN {
+                    PINSetupView { pin in
+                        isUnlocked = true
+                        vaultStore.unlock(with: authManager.setupPIN(pin))
+                    }
+                } else {
+                    OnboardingView {
+                        withAnimation(.easeInOut(duration: 0.3)) { isSettingPIN = true }
+                    }
                 }
             } else if !isUnlocked {
                 lockScreen
