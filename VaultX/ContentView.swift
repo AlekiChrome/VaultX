@@ -56,7 +56,6 @@ struct ContentView: View {
             case .background, .inactive:
                 chatManager.stopListening()
                 callManager.stopListening()
-                VoiceModifierEngine.shared.stop()
             default:
                 break
             }

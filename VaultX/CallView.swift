@@ -244,7 +244,7 @@ private struct VoiceModifierPickerSheet: View {
                 // Warning note
                 HStack(spacing: 5) {
                     Image(systemName: "info.circle").font(.system(size: 10))
-                    Text("Voice modification applies to both VaultX and regular calls")
+                    Text("Voice modification applies to VaultX calls only")
                         .font(.system(size: 11))
                 }
                 .foregroundColor(.white.opacity(0.2))

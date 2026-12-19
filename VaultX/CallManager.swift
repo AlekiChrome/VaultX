@@ -73,7 +73,11 @@ final class CallManager: NSObject, ObservableObject {
         RTCInitializeSSL()
         let enc = RTCDefaultVideoEncoderFactory()
         let dec = RTCDefaultVideoDecoderFactory()
-        return RTCPeerConnectionFactory(encoderFactory: enc, decoderFactory: dec)
+        // Custom audio device so the voice modifier processes the mic
+        // before WebRTC encodes it.
+        return RTCPeerConnectionFactory(encoderFactory: enc,
+                                        decoderFactory: dec,
+                                        audioDevice: VoiceModifierAudioDevice.shared)
     }()
 
     // MARK: Private — Firestore
@@ -390,15 +394,9 @@ final class CallManager: NSObject, ObservableObject {
         let session = AVAudioSession.sharedInstance()
         do { try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetoothHFP]) } catch {}
         do { try session.setActive(true) } catch {}
-        // Start voice modifier engine if a preset is selected
-        let modifier = VoiceModifierEngine.shared.currentModifier
-        if modifier != .none {
-            VoiceModifierEngine.shared.start(for: modifier)
-        }
     }
 
     private func deactivateAudioSession() {
-        VoiceModifierEngine.shared.stop()
         do { try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) } catch {}
     }
 
@@ -511,10 +509,12 @@ extension CallManager: CXProviderDelegate {
     nonisolated func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
         RTCAudioSession.sharedInstance().audioSessionDidActivate(audioSession)
         RTCAudioSession.sharedInstance().isAudioEnabled = true
+        VoiceModifierAudioDevice.shared.audioSessionDidActivate()
     }
 
     nonisolated func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {
         RTCAudioSession.sharedInstance().audioSessionDidDeactivate(audioSession)
         RTCAudioSession.sharedInstance().isAudioEnabled = false
+        VoiceModifierAudioDevice.shared.audioSessionDidDeactivate()
     }
 }
