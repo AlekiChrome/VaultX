@@ -3,8 +3,10 @@
 //  VaultX
 //
 //  Manages PIN setup, PIN validation, and Face ID / Touch ID unlock.
-//  The derived vault key is stored in the Keychain (protected by biometrics)
-//  so Face ID can retrieve it without re-entering the PIN.
+//  The vault uses a random master key; the PIN only seals (wraps) it,
+//  so changing the PIN never touches the encrypted items.
+//  The master key is also stored in the Keychain so Face ID can retrieve it
+//  without re-entering the PIN.
 //
 
 import Foundation
@@ -25,9 +27,10 @@ final class AuthManager: ObservableObject {
 
     // MARK: Keychain keys
 
-    private let kSalt     = "vaultx.salt"
-    private let kVerifier = "vaultx.verifier"   // encrypted sentinel used to validate PIN
-    private let kVaultKey = "vaultx.vaultkey"   // raw key bytes stored for biometric retrieval
+    private let kSalt       = "vaultx.salt"        // salt for the PIN-derived wrapping key
+    private let kWrappedKey = "vaultx.wrappedkey"  // master vault key, sealed with the PIN-derived key
+    private let kVerifier   = "vaultx.verifier"    // legacy: sentinel from before the master key existed
+    private let kVaultKey   = "vaultx.vaultkey"    // raw key bytes stored for biometric retrieval
 
     // MARK: Init
 
@@ -38,47 +41,77 @@ final class AuthManager: ObservableObject {
     // MARK: PIN Setup
 
     /// Call once when the user creates their PIN for the first time.
-    /// Derives the master vault key, stores a verifier + the raw key in Keychain.
-    /// Returns the derived SymmetricKey so the caller can immediately unlock the store.
+    /// Generates a random master vault key and stores it sealed with the PIN.
+    /// Returns the master key so the caller can immediately unlock the store.
     @discardableResult
     func setupPIN(_ pin: String) -> SymmetricKey {
-        let salt    = CryptoEngine.generateSalt()
-        let key     = CryptoEngine.deriveKey(from: pin, salt: salt)
-
-        // Persist salt
-        Keychain.save(salt, key: kSalt)
-
-        // Persist encrypted verifier: encrypt a known sentinel with the derived key
-        let sentinel = Data("VaultX-OK".utf8)
-        if let verifier = try? CryptoEngine.encrypt(sentinel, using: key) {
-            Keychain.save(verifier, key: kVerifier)
-        }
-
-        // Persist raw key for biometric retrieval
-        persistKeyForBiometrics(key)
-
+        let masterKey = CryptoEngine.generateKey()
+        storeMasterKey(masterKey, pin: pin)
+        persistKeyForBiometrics(masterKey)
         hasPIN = true
-        return key
+        return masterKey
+    }
+
+    // MARK: PIN Change
+
+    /// Re-seals the existing master key with a new PIN.
+    /// The master key itself never changes, so every saved item stays readable.
+    func changePIN(to newPIN: String, masterKey: SymmetricKey) {
+        storeMasterKey(masterKey, pin: newPIN)
     }
 
     // MARK: PIN Unlock
 
-    /// Validates the PIN and returns the derived vault key if correct, else nil.
+    /// Validates the PIN and returns the master vault key if correct, else nil.
     func unlockWithPIN(_ pin: String) -> SymmetricKey? {
+        guard let salt = Keychain.load(key: kSalt) else { return nil }
+
+        if let wrapped = Keychain.load(key: kWrappedKey) {
+            let wrapKey = Self.wrappingKey(from: pin, salt: salt)
+            guard
+                let box = try? AES.GCM.SealedBox(combined: wrapped),
+                let raw = try? AES.GCM.open(box, using: wrapKey)
+            else { return nil }
+            return SymmetricKey(data: raw)
+        }
+
+        // Legacy vault: the key was derived straight from the PIN.
+        // Check it against the old verifier, then keep it as the master key
+        // and seal it with the PIN so later PIN changes don't lose any data.
+        guard let verifier = Keychain.load(key: kVerifier) else { return nil }
+        let legacyKey = CryptoEngine.deriveKey(from: pin, salt: salt)
         guard
-            let salt     = Keychain.load(key: kSalt),
-            let verifier = Keychain.load(key: kVerifier)
+            let decrypted = try? CryptoEngine.decrypt(verifier, using: legacyKey),
+            decrypted == Data("VaultX-OK".utf8)
         else { return nil }
 
-        let key      = CryptoEngine.deriveKey(from: pin, salt: salt)
-        let sentinel = Data("VaultX-OK".utf8)
+        storeMasterKey(legacyKey, pin: pin)
+        return legacyKey
+    }
 
-        guard
-            let decrypted = try? CryptoEngine.decrypt(verifier, using: key),
-            decrypted == sentinel
-        else { return nil }
+    // MARK: Master key storage
 
-        return key
+    /// Seals the master key with a key derived from the PIN and a fresh salt.
+    /// Uses AES-256-GCM directly so it doesn't depend on the encryption level setting.
+    private func storeMasterKey(_ masterKey: SymmetricKey, pin: String) {
+        let salt    = CryptoEngine.generateSalt()
+        let wrapKey = Self.wrappingKey(from: pin, salt: salt)
+        let raw     = masterKey.withUnsafeBytes { Data($0) }
+        guard let sealed = try? AES.GCM.seal(raw, using: wrapKey).combined else { return }
+
+        Keychain.save(sealed, key: kWrappedKey)
+        Keychain.save(salt, key: kSalt)
+        Keychain.delete(key: kVerifier)
+    }
+
+    private static func wrappingKey(from pin: String, salt: Data) -> SymmetricKey {
+        let pinHash = SHA256.hash(data: Data(pin.utf8))
+        return HKDF<SHA256>.deriveKey(
+            inputKeyMaterial: SymmetricKey(data: Data(pinHash)),
+            salt: salt,
+            info: Data("VaultX-wrap-v1".utf8),
+            outputByteCount: 32
+        )
     }
 
     // MARK: Biometric Unlock

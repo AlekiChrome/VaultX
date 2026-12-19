@@ -9,6 +9,7 @@
 import SwiftUI
 import UIKit
 import LocalAuthentication
+import CryptoKit
 
 struct SettingsView: View {
 
@@ -662,6 +663,7 @@ private struct ChangePINSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var step: Step = .verifyOld
+    @State private var masterKey: SymmetricKey?
 
     enum Step { case verifyOld, setNew }
 
@@ -687,13 +689,19 @@ private struct ChangePINSheet: View {
 
                 if step == .verifyOld {
                     PINEntryView(
-                        validate: { authManager.unlockWithPIN($0) != nil },
+                        validate: { pin in
+                            guard let key = authManager.unlockWithPIN(pin) else { return false }
+                            masterKey = key
+                            return true
+                        },
                         onCancel: nil,
                         onSuccess: { withAnimation(.easeInOut) { step = .setNew } }
                     )
                 } else {
                     PINSetupView { newPIN in
-                        authManager.setupPIN(newPIN)
+                        guard let key = masterKey else { return }
+                        authManager.changePIN(to: newPIN, masterKey: key)
+                        masterKey = nil
                         dismiss()
                         onSuccess()
                     }
