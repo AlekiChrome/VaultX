@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.1005243110882-fma43btqghuukb0saqsdgdp95683v883</string>
+			</array>
+		</dict>
+	</array>
+
+	<key>NSFaceIDUsageDescription</key>
+	<string>VaultX uses Face ID to unlock your encrypted vault without requiring your PIN each time.</string>
+
+	<key>NSMicrophoneUsageDescription</key>
+	<string>VaultX needs microphone access for encrypted voice calls.</string>
+
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>VaultX needs photo library access to import photos into your encrypted vault.</string>
+
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>VaultX needs permission to save photos from your encrypted vault.</string>
+
+	<key>NSCameraUsageDescription</key>
+	<string>VaultX needs camera access for encrypted video calls.</string>
+
+	<key>NSContactsUsageDescription</key>
+	<string>VaultX uses your contacts to help you find people to message securely.</string>
+
+</dict>
+</plist>

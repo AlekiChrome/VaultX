@@ -6,9 +6,27 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		F1AABBCC2F795C7400FAD121 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = F1AABBCC2F795C7400FAD111 /* FirebaseAuth */; };
+		F1AABBCC2F795C7400FAD122 /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = F1AABBCC2F795C7400FAD112 /* FirebaseCore */; };
+		F1AABBCC2F795C7400FAD123 /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = F1AABBCC2F795C7400FAD113 /* FirebaseFirestore */; };
+		F1AABBCC2F795C7400FAD124 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = F1AABBCC2F795C7400FAD114 /* FirebaseMessaging */; };
+		F1AABBCC2F795C7400FAD125 /* WebRTC in Frameworks */ = {isa = PBXBuildFile; productRef = F1AABBCC2F795C7400FAD115 /* WebRTC */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXFileReference section */
-		F12861B92F784D9700FAD59D /* VaultX.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = VaultX.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F12862102F795C7400FAD59D /* VaultX.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = VaultX.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		F128636C2F79A63900FAD59D /* Exceptions for "VaultX" folder in "VaultX" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = F128620F2F795C7400FAD59D /* VaultX */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		F12861BB2F784D9700FAD59D /* VaultX */ = {
@@ -16,13 +34,26 @@
 			path = VaultX;
 			sourceTree = "<group>";
 		};
+		F12862112F795C7400FAD59D /* VaultX */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				F128636C2F79A63900FAD59D /* Exceptions for "VaultX" folder in "VaultX" target */,
+			);
+			path = VaultX;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		F12861B62F784D9700FAD59D /* Frameworks */ = {
+		F128620D2F795C7400FAD59D /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F1AABBCC2F795C7400FAD121 /* FirebaseAuth in Frameworks */,
+				F1AABBCC2F795C7400FAD122 /* FirebaseCore in Frameworks */,
+				F1AABBCC2F795C7400FAD123 /* FirebaseFirestore in Frameworks */,
+				F1AABBCC2F795C7400FAD124 /* FirebaseMessaging in Frameworks */,
+				F1AABBCC2F795C7400FAD125 /* WebRTC in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -33,6 +64,7 @@
 			isa = PBXGroup;
 			children = (
 				F12861BB2F784D9700FAD59D /* VaultX */,
+				F12862112F795C7400FAD59D /* VaultX */,
 				F12861BA2F784D9700FAD59D /* Products */,
 			);
 			sourceTree = "<group>";
@@ -40,7 +72,7 @@
 		F12861BA2F784D9700FAD59D /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				F12861B92F784D9700FAD59D /* VaultX.app */,
+				F12862102F795C7400FAD59D /* VaultX.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -48,26 +80,31 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		F12861B82F784D9700FAD59D /* VaultX */ = {
+		F128620F2F795C7400FAD59D /* VaultX */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = F12861C42F784D9800FAD59D /* Build configuration list for PBXNativeTarget "VaultX" */;
+			buildConfigurationList = F12862182F795C7500FAD59D /* Build configuration list for PBXNativeTarget "VaultX" */;
 			buildPhases = (
-				F12861B52F784D9700FAD59D /* Sources */,
-				F12861B62F784D9700FAD59D /* Frameworks */,
-				F12861B72F784D9700FAD59D /* Resources */,
+				F128620C2F795C7400FAD59D /* Sources */,
+				F128620D2F795C7400FAD59D /* Frameworks */,
+				F128620E2F795C7400FAD59D /* Resources */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
-				F12861BB2F784D9700FAD59D /* VaultX */,
+				F12862112F795C7400FAD59D /* VaultX */,
 			);
 			name = VaultX;
 			packageProductDependencies = (
+				F1AABBCC2F795C7400FAD111 /* FirebaseAuth */,
+				F1AABBCC2F795C7400FAD112 /* FirebaseCore */,
+				F1AABBCC2F795C7400FAD113 /* FirebaseFirestore */,
+				F1AABBCC2F795C7400FAD114 /* FirebaseMessaging */,
+				F1AABBCC2F795C7400FAD115 /* WebRTC */,
 			);
 			productName = VaultX;
-			productReference = F12861B92F784D9700FAD59D /* VaultX.app */;
+			productReference = F12862102F795C7400FAD59D /* VaultX.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -80,7 +117,7 @@
 				LastSwiftUpdateCheck = 2640;
 				LastUpgradeCheck = 2640;
 				TargetAttributes = {
-					F12861B82F784D9700FAD59D = {
+					F128620F2F795C7400FAD59D = {
 						CreatedOnToolsVersion = 26.4;
 					};
 				};
@@ -94,18 +131,22 @@
 			);
 			mainGroup = F12861B02F784D9700FAD59D;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				F12861F02F7882DB00FAD59D /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
+				F12861F92F788CED00FAD59D /* XCRemoteSwiftPackageReference "WebRTC" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = F12861BA2F784D9700FAD59D /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				F12861B82F784D9700FAD59D /* VaultX */,
+				F128620F2F795C7400FAD59D /* VaultX */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		F12861B72F784D9700FAD59D /* Resources */ = {
+		F128620E2F795C7400FAD59D /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -115,7 +156,7 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-		F12861B52F784D9700FAD59D /* Sources */ = {
+		F128620C2F795C7400FAD59D /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -244,15 +285,17 @@
 			};
 			name = Release;
 		};
-		F12861C52F784D9800FAD59D /* Debug */ = {
+		F12862192F795C7500FAD59D /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = VV9U8NN35N;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = VaultX/Info.plist;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -275,15 +318,17 @@
 			};
 			name = Debug;
 		};
-		F12861C62F784D9800FAD59D /* Release */ = {
+		F128621A2F795C7500FAD59D /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = VV9U8NN35N;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = VaultX/Info.plist;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -318,16 +363,63 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		F12861C42F784D9800FAD59D /* Build configuration list for PBXNativeTarget "VaultX" */ = {
+		F12862182F795C7500FAD59D /* Build configuration list for PBXNativeTarget "VaultX" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				F12861C52F784D9800FAD59D /* Debug */,
-				F12861C62F784D9800FAD59D /* Release */,
+				F12862192F795C7500FAD59D /* Debug */,
+				F128621A2F795C7500FAD59D /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		F12861F02F7882DB00FAD59D /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/firebase/firebase-ios-sdk";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 12.11.0;
+			};
+		};
+		F12861F92F788CED00FAD59D /* XCRemoteSwiftPackageReference "WebRTC" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/stasel/WebRTC";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 146.0.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		F1AABBCC2F795C7400FAD111 /* FirebaseAuth */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F12861F02F7882DB00FAD59D /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAuth;
+		};
+		F1AABBCC2F795C7400FAD112 /* FirebaseCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F12861F02F7882DB00FAD59D /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseCore;
+		};
+		F1AABBCC2F795C7400FAD113 /* FirebaseFirestore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F12861F02F7882DB00FAD59D /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseFirestore;
+		};
+		F1AABBCC2F795C7400FAD114 /* FirebaseMessaging */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F12861F02F7882DB00FAD59D /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseMessaging;
+		};
+		F1AABBCC2F795C7400FAD115 /* WebRTC */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F12861F92F788CED00FAD59D /* XCRemoteSwiftPackageReference "WebRTC" */;
+			productName = WebRTC;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = F12861B12F784D9700FAD59D /* Project object */;
 }
