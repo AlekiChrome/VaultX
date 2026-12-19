@@ -7,8 +7,8 @@
 //  Blob format:  [1 byte: level marker] [encrypted payload]
 //
 //  Level markers:
-//    0x01  Standard          — AES-128-GCM
-//    0x02  High              — AES-256-GCM
+//    0x01  Old Standard      — AES-128-GCM, only read, never written
+//    0x02  Standard and High — AES-256-GCM
 //    0x03  Maximum           — AES-256-GCM → ChaCha20-Poly1305
 //    0x04  Custom: ChaCha20  — ChaCha20-Poly1305 only
 //    0x05  Custom: Cha→AES   — ChaCha20-Poly1305 → AES-256-GCM
@@ -45,8 +45,8 @@ enum CryptoError: LocalizedError {
 // MARK: - Level Markers
 
 private enum LevelMarker: UInt8 {
-    case standard    = 0x01   // AES-128-GCM
-    case high        = 0x02   // AES-256-GCM
+    case legacyAES128 = 0x01  // AES-128-GCM, written by Standard in older versions
+    case aes256      = 0x02   // AES-256-GCM
     case maximum     = 0x03   // AES-256-GCM → ChaCha20-Poly1305
     case chacha      = 0x04   // ChaCha20-Poly1305 only
     case chachaAndAES = 0x05  // ChaCha20-Poly1305 → AES-256-GCM
@@ -54,13 +54,13 @@ private enum LevelMarker: UInt8 {
     /// Resolves which marker to use given the current settings level.
     init(level: EncryptionLevel) {
         switch level {
-        case .standard: self = .standard
-        case .high:     self = .high
+        case .standard: self = .aes256
+        case .high:     self = .aes256
         case .maximum:  self = .maximum
         case .custom:
             let cfg = EncryptionSettings.shared.customConfig
             switch (cfg.primaryCipher, cfg.doubleLayer) {
-            case (.aes256,   false): self = .high        // AES-256 only
+            case (.aes256,   false): self = .aes256      // AES-256 only
             case (.aes256,   true):  self = .maximum     // AES-256 → ChaCha20
             case (.chacha20, false): self = .chacha      // ChaCha20 only
             case (.chacha20, true):  self = .chachaAndAES // ChaCha20 → AES-256
@@ -88,11 +88,10 @@ struct CryptoEngine {
     // MARK: - Key Derivation
 
     /// Derives a symmetric key from a PIN + salt using HKDF-SHA256.
-    /// Key size matches the current encryption level.
+    /// Always 32 bytes.
     static func deriveKey(from pin: String, salt: Data) -> SymmetricKey {
         let pinHash  = SHA256.hash(data: Data(pin.utf8))
         let inputKey = SymmetricKey(data: Data(pinHash))
-        // Always derive 32 bytes; AES-128 mode just uses the first 16.
         return HKDF<SHA256>.deriveKey(
             inputKeyMaterial: inputKey,
             salt: salt,
@@ -116,11 +115,11 @@ struct CryptoEngine {
 
         switch marker {
 
-        case .standard:
-            let key128 = SymmetricKey(data: effectiveKey.withUnsafeBytes { Data($0).prefix(16) })
-            payload = try aesGCMEncrypt(plaintext, key: key128)
+        case .legacyAES128:
+            // No level maps to this marker, so new data never uses AES-128.
+            throw CryptoError.encryptionFailed
 
-        case .high:
+        case .aes256:
             payload = try aesGCMEncrypt(plaintext, key: effectiveKey)
 
         case .maximum:
@@ -183,11 +182,11 @@ struct CryptoEngine {
     private static func decryptPayload(_ payload: Data, marker: LevelMarker, key: SymmetricKey) throws -> Data {
         switch marker {
 
-        case .standard:
+        case .legacyAES128:
             let key128 = SymmetricKey(data: key.withUnsafeBytes { Data($0).prefix(16) })
             return try aesGCMDecrypt(payload, key: key128)
 
-        case .high:
+        case .aes256:
             return try aesGCMDecrypt(payload, key: key)
 
         case .maximum:
