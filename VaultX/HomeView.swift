@@ -422,7 +422,6 @@ struct HomeView: View {
                 .foregroundColor(.white.opacity(0.38))
                 .padding(.top, 1)
         }
-        }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
         .background(Color.vxCard)
