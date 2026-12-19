@@ -106,6 +106,7 @@ struct ContentView: View {
                     validate:  { pin in
                         guard let key = authManager.unlockWithPIN(pin) else { return false }
                         authManager.persistKeyForBiometrics(key)
+                        vaultStore.unlock(with: key)
                         return true
                     },
                     onCancel:  nil,
@@ -147,10 +148,10 @@ struct ContentView: View {
     private func tryBiometrics() {
         guard authManager.canUseBiometrics else { return }
         Task {
-            let key = await authManager.unlockWithBiometrics()
-            if key != nil {
-                withAnimation(.easeInOut(duration: 0.3)) { isUnlocked = true }
-            }
+            guard let key = await authManager.unlockWithBiometrics() else { return }
+            // Open the vault with the same key so the Vault tab doesn't ask again.
+            vaultStore.unlock(with: key)
+            withAnimation(.easeInOut(duration: 0.3)) { isUnlocked = true }
         }
     }
 }
