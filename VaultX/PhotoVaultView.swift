@@ -3,11 +3,15 @@
 //  VaultX
 //
 //  Encrypted photo / video vault section.
-//  Uses PhotosUI picker → encrypts immediately on import → never stores plaintext.
+//  Uses PhotosUI picker → encrypts immediately on import.
+//  Videos pass through a protected temporary file on import and playback,
+//  which is deleted straight afterwards.
 //
 
 import SwiftUI
 import PhotosUI
+import AVKit
+import UniformTypeIdentifiers
 
 // MARK: - Photo Vault View
 
@@ -47,7 +51,7 @@ struct PhotoVaultView: View {
                 PhotosPicker(
                     selection: $pickerItems,
                     maxSelectionCount: 20,
-                    matching: .any(of: [.images])
+                    matching: .any(of: [.images, .videos])
                 ) {
                     HStack(spacing: 6) {
                         Image(systemName: "plus")
@@ -117,10 +121,10 @@ struct PhotoVaultView: View {
         }
         .onChange(of: pickerItems) { _, newItems in
             guard !newItems.isEmpty else { return }
-            importPhotos(newItems)
+            importMedia(newItems)
         }
         .fullScreenCover(item: $fullscreenMedia) { item in
-            FullscreenImageView(media: item.media, store: store)
+            FullscreenMediaView(media: item.media, store: store)
         }
         .animation(.easeInOut(duration: 0.2), value: isImporting)
         .animation(.easeInOut(duration: 0.2), value: importError)
@@ -142,7 +146,7 @@ struct PhotoVaultView: View {
                 Text("No encrypted media")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundColor(.white.opacity(0.3))
-                Text("Import photos to encrypt and store them\nsecurely in your vault.")
+                Text("Import photos and videos to encrypt and\nstore them securely in your vault.")
                     .font(.system(size: 13))
                     .foregroundColor(.white.opacity(0.2))
                     .multilineTextAlignment(.center)
@@ -154,7 +158,7 @@ struct PhotoVaultView: View {
 
     // MARK: Import
 
-    private func importPhotos(_ items: [PhotosPickerItem]) {
+    private func importMedia(_ items: [PhotosPickerItem]) {
         isImporting   = true
         importError   = nil
         importProgress = 0
@@ -167,12 +171,21 @@ struct PhotoVaultView: View {
 
             for item in items {
                 do {
-                    guard let data = try await item.loadTransferable(type: Data.self) else {
-                        lastError = "Could not load one or more photos."
-                        continue
-                    }
                     let name = (item.itemIdentifier ?? UUID().uuidString)
-                    try store.addPhoto(data, filename: name + ".jpg")
+                    if item.isVideo {
+                        guard let video = try await item.loadTransferable(type: PickedVideo.self) else {
+                            lastError = "Could not load one or more videos."
+                            continue
+                        }
+                        defer { try? FileManager.default.removeItem(at: video.url) }
+                        try await store.addVideo(from: video.url, filename: name + "." + video.url.pathExtension)
+                    } else {
+                        guard let data = try await item.loadTransferable(type: Data.self) else {
+                            lastError = "Could not load one or more photos."
+                            continue
+                        }
+                        try store.addPhoto(data, filename: name + ".jpg")
+                    }
                     encryptedCount += 1
                     importProgress  = encryptedCount
                 } catch {
@@ -181,11 +194,37 @@ struct PhotoVaultView: View {
             }
 
             isImporting = false
-            if let err = lastError, encryptedCount == 0 {
+            if let err = lastError {
                 importError = err
                 // Clear error after 4 seconds
                 DispatchQueue.main.asyncAfter(deadline: .now() + 4) { importError = nil }
             }
+        }
+    }
+}
+
+// MARK: - Picked Video
+
+private extension PhotosPickerItem {
+    var isVideo: Bool {
+        supportedContentTypes.contains { $0.conforms(to: .movie) }
+            && !supportedContentTypes.contains { $0.conforms(to: .image) }
+    }
+}
+
+/// A video copied out of the photo library. The importer deletes the copy.
+private nonisolated struct PickedVideo: Transferable {
+    let url: URL
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .movie) { received in
+            let copy = FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString)
+                .appendingPathExtension(received.file.pathExtension)
+            try FileManager.default.copyItem(at: received.file, to: copy)
+            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete],
+                                                  ofItemAtPath: copy.path)
+            return PickedVideo(url: copy)
         }
     }
 }
@@ -212,6 +251,12 @@ struct MediaThumbnailCell: View {
                 Image(systemName: media.mediaType.icon)
                     .font(.system(size: 22))
                     .foregroundColor(.white.opacity(0.18))
+            }
+
+            if media.mediaType == .video && thumbnail != nil {
+                Image(systemName: "play.circle.fill")
+                    .font(.system(size: 30))
+                    .foregroundStyle(.white, Color.black.opacity(0.45))
             }
 
             // Lock badge (bottom-right)
@@ -255,12 +300,14 @@ private struct FullscreenItem: Identifiable {
     let media: EncryptedMedia
 }
 
-struct FullscreenImageView: View {
+struct FullscreenMediaView: View {
     let media: EncryptedMedia
     let store: VaultStore
 
     @Environment(\.dismiss) private var dismiss
     @State private var image: UIImage?
+    @State private var player: AVPlayer?
+    @State private var videoURL: URL?
     @State private var isLoading = true
     @State private var error: String?
     @State private var scale: CGFloat = 1.0
@@ -274,6 +321,9 @@ struct FullscreenImageView: View {
                     .progressViewStyle(.circular)
                     .tint(.vxPurple)
                     .scaleEffect(1.4)
+            } else if let player {
+                VideoPlayer(player: player)
+                    .padding(.vertical, 60)   // clear of the close button and badge
             } else if let img = image {
                 Image(uiImage: img)
                     .resizable()
@@ -309,7 +359,9 @@ struct FullscreenImageView: View {
             HStack(spacing: 6) {
                 Image(systemName: "lock.fill")
                     .font(.system(size: 11))
-                Text("Decrypted in memory · AES-256")
+                Text(media.mediaType == .video
+                     ? "Decrypted only while open · AES-256"
+                     : "Decrypted in memory · AES-256")
                     .font(.system(size: 11, weight: .semibold))
             }
             .foregroundColor(.vxAccent)
@@ -319,11 +371,26 @@ struct FullscreenImageView: View {
             .cornerRadius(20)
             .padding(16)
         }
-        .task { await loadImage() }
+        .task { await loadMedia() }
+        .onDisappear {
+            player?.pause()
+            player = nil
+            if let videoURL { store.endPlayback(of: videoURL) }
+        }
     }
 
-    private func loadImage() async {
+    private func loadMedia() async {
         do {
+            if media.mediaType == .video {
+                let url = try await store.decryptVideo(for: media)
+                guard !Task.isCancelled else { return store.endPlayback(of: url) }
+                videoURL  = url
+                player    = AVPlayer(url: url)
+                isLoading = false
+                player?.play()
+                return
+            }
+
             let data = try store.decryptMediaData(for: media)
             if let img = UIImage(data: data) {
                 await MainActor.run {

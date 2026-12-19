@@ -5,12 +5,14 @@
 //  Encrypted persistence layer.
 //  All data is AES-256-GCM encrypted before hitting disk.
 //  Media files use a per-file key that is itself wrapped with the master key.
+//  Videos are encrypted in chunks so large files never have to fit in memory.
 //
 
 import Foundation
 import Combine
 import CryptoKit
 import UIKit
+import AVFoundation
 
 // MARK: - Media Types
 
@@ -60,6 +62,16 @@ final class VaultStore: ObservableObject {
 
     private var itemsURL: URL { vaultDir.appendingPathComponent("items.enc")      }
     private var mediaURL: URL { vaultDir.appendingPathComponent("media_index.enc") }
+
+    /// Holds a decrypted video only while it is being played.
+    private var playbackDir: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("VaultXPlayback", isDirectory: true)
+    }
+
+    init() {
+        // Remove anything left behind if the app was closed during playback.
+        try? FileManager.default.removeItem(at: playbackDir)
+    }
 
     // MARK: Lock / Unlock
 
@@ -126,6 +138,57 @@ final class VaultStore: ObservableObject {
         try saveMediaIndex()
     }
 
+    /// Encrypts the video at `source` into the vault. The caller deletes `source`.
+    func addVideo(from source: URL, filename: String) async throws {
+        guard let key = masterKey else { throw StoreError.locked }
+
+        let encThumb   = try CryptoEngine.encrypt(await makeVideoThumbnail(from: source), using: key)
+        let fileKey    = CryptoEngine.generateKey()
+        let encFileKey = try CryptoEngine.encrypt(fileKey.withUnsafeBytes { Data($0) }, using: key)
+
+        let media = EncryptedMedia(
+            id: UUID(), filename: filename, mediaType: .video,
+            encryptedThumbnail: encThumb, encryptedFileKey: encFileKey,
+            dateAdded: Date()
+        )
+
+        let fileURL = vaultDir.appendingPathComponent(media.id.uuidString + ".enc")
+        do {
+            try await ChunkedFile.encrypt(source, to: fileURL, using: fileKey)
+            // The vault may have been locked while the video was encrypting.
+            guard masterKey != nil else { throw StoreError.locked }
+            mediaItems.append(media)
+            try saveMediaIndex()
+        } catch {
+            mediaItems.removeAll { $0.id == media.id }
+            try? FileManager.default.removeItem(at: fileURL)
+            throw error
+        }
+    }
+
+    /// Decrypts a video to a protected temporary file for playback.
+    /// The caller must pass it to `endPlayback(of:)` when done.
+    func decryptVideo(for media: EncryptedMedia) async throws -> URL {
+        guard let key = masterKey else { throw StoreError.locked }
+        let fileKey = SymmetricKey(data: try CryptoEngine.decrypt(media.encryptedFileKey, using: key))
+        let source  = vaultDir.appendingPathComponent(media.id.uuidString + ".enc")
+
+        try FileManager.default.createDirectory(at: playbackDir, withIntermediateDirectories: true)
+        let ext  = (media.filename as NSString).pathExtension
+        let dest = playbackDir.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
+        do {
+            try await ChunkedFile.decrypt(source, to: dest, using: fileKey)
+        } catch {
+            endPlayback(of: dest)
+            throw error
+        }
+        return dest
+    }
+
+    func endPlayback(of url: URL) {
+        try? FileManager.default.removeItem(at: url)
+    }
+
     func decryptThumbnail(for media: EncryptedMedia) -> Data? {
         guard let key = masterKey else { return nil }
         return try? CryptoEngine.decrypt(media.encryptedThumbnail, using: key)
@@ -183,11 +246,28 @@ final class VaultStore: ObservableObject {
 
     private func makeThumbnail(from data: Data, size: CGSize = CGSize(width: 240, height: 240)) -> Data {
         guard let image = UIImage(data: data) else { return data }
+        // Fill the square without stretching the picture.
+        let scale = max(size.width / image.size.width, size.height / image.size.height)
+        let drawn = CGSize(width: image.size.width * scale, height: image.size.height * scale)
         let renderer = UIGraphicsImageRenderer(size: size)
         let thumb = renderer.image { _ in
-            image.draw(in: CGRect(origin: .zero, size: size))
+            image.draw(in: CGRect(
+                x: (size.width - drawn.width) / 2, y: (size.height - drawn.height) / 2,
+                width: drawn.width, height: drawn.height
+            ))
         }
         return thumb.jpegData(compressionQuality: 0.75) ?? data
+    }
+
+    /// First frame of the video as a thumbnail. Empty if no frame can be read.
+    private func makeVideoThumbnail(from url: URL) async -> Data {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 720, height: 720)
+        guard let frame = try? await generator.image(at: .zero).image,
+              let jpeg  = UIImage(cgImage: frame).jpegData(compressionQuality: 0.9)
+        else { return Data() }
+        return makeThumbnail(from: jpeg)
     }
 
     // MARK: Error
@@ -195,5 +275,79 @@ final class VaultStore: ObservableObject {
     enum StoreError: LocalizedError {
         case locked
         var errorDescription: String? { "Vault is locked." }
+    }
+}
+
+// MARK: - Chunked File
+
+/// Encrypts large files piece by piece.
+///
+/// File format: repeated [4 byte length, big endian] [CryptoEngine blob].
+/// Each decrypted blob is [8 byte chunk number] [1 byte: 1 if last] [data], so
+/// missing, reordered or cut off chunks are detected.
+enum ChunkedFile {
+
+    private static let chunkSize  = 4 * 1024 * 1024
+    private static let headerSize = 9
+
+    static func encrypt(_ source: URL, to dest: URL, using key: SymmetricKey) async throws {
+        let input = try FileHandle(forReadingFrom: source)
+        defer { try? input.close() }
+        let output = try createProtectedFile(at: dest)
+        defer { try? output.close() }
+
+        var index: UInt64 = 0
+        var chunk = try input.read(upToCount: chunkSize) ?? Data()
+        while true {
+            let next   = try input.read(upToCount: chunkSize) ?? Data()
+            let header = bigEndianBytes(index) + Data([next.isEmpty ? 1 : 0])
+            let blob   = try CryptoEngine.encrypt(header + chunk, using: key)
+            try output.write(contentsOf: bigEndianBytes(UInt32(blob.count)) + blob)
+            if next.isEmpty { return }
+
+            chunk  = next
+            index += 1
+            try Task.checkCancellation()
+            await Task.yield()   // keep the screen responsive
+        }
+    }
+
+    static func decrypt(_ source: URL, to dest: URL, using key: SymmetricKey) async throws {
+        let input = try FileHandle(forReadingFrom: source)
+        defer { try? input.close() }
+        let output = try createProtectedFile(at: dest)
+        defer { try? output.close() }
+
+        var index: UInt64 = 0
+        while true {
+            let length = Int(try readExactly(4, from: input).reduce(UInt32(0)) { $0 << 8 | UInt32($1) })
+            guard length <= chunkSize + 1024 else { throw CryptoError.decryptionFailed }
+            let plain  = try CryptoEngine.decrypt(try readExactly(length, from: input), using: key)
+            guard plain.count >= headerSize, plain.prefix(8) == bigEndianBytes(index) else {
+                throw CryptoError.decryptionFailed
+            }
+            try output.write(contentsOf: plain.dropFirst(headerSize))
+            if plain[plain.startIndex + 8] == 1 { return }
+
+            index += 1
+            try Task.checkCancellation()
+            await Task.yield()
+        }
+    }
+
+    private static func createProtectedFile(at url: URL) throws -> FileHandle {
+        try Data().write(to: url, options: .completeFileProtection)
+        return try FileHandle(forWritingTo: url)
+    }
+
+    private static func readExactly(_ count: Int, from handle: FileHandle) throws -> Data {
+        guard let data = try handle.read(upToCount: count), data.count == count else {
+            throw CryptoError.decryptionFailed
+        }
+        return data
+    }
+
+    private static func bigEndianBytes<T: FixedWidthInteger>(_ value: T) -> Data {
+        withUnsafeBytes(of: value.bigEndian) { Data($0) }
     }
 }

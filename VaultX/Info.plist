@@ -21,7 +21,7 @@
 	<string>VaultX needs microphone access for encrypted voice calls.</string>
 
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>VaultX needs photo library access to import photos into your encrypted vault.</string>
+	<string>VaultX needs photo library access to import photos and videos into your encrypted vault.</string>
 
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>VaultX needs permission to save photos from your encrypted vault.</string>
