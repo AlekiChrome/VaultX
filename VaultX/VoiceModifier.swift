@@ -54,6 +54,14 @@ nonisolated enum VoiceModifier: String, CaseIterable, Identifiable {
         }
     }
 
+    private static let savedKey = "vaultx.voiceModifier"
+
+    /// The last chosen modifier, kept across restarts.
+    static var saved: VoiceModifier {
+        get { UserDefaults.standard.string(forKey: savedKey).flatMap(VoiceModifier.init) ?? .none }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: savedKey) }
+    }
+
     /// Pitch shift in cents (100 cents = 1 semitone)
     var pitchCents: Float {
         switch self {
@@ -107,7 +115,7 @@ final class VoiceModifierEngine: ObservableObject {
 
     static let shared = VoiceModifierEngine()
 
-    @Published private(set) var currentModifier: VoiceModifier = .none
+    @Published private(set) var currentModifier = VoiceModifier.saved
 
     private init() {}
 
@@ -122,6 +130,7 @@ final class VoiceModifierEngine: ObservableObject {
     /// Choose a modifier during a call. The outgoing audio changes immediately.
     func apply(_ modifier: VoiceModifier) {
         currentModifier = modifier
+        VoiceModifier.saved = modifier
         VoiceModifierAudioDevice.shared.setModifier(modifier)
     }
 }
@@ -181,6 +190,8 @@ nonisolated final class VoiceModifierAudioDevice: NSObject, RTCAudioDevice, @unc
             mNumberBuffers: 1,
             mBuffers: AudioBuffer(mNumberChannels: 1, mDataByteSize: 0, mData: UnsafeMutableRawPointer(pcmSamples))))
         super.init()
+        // Applied here so a call never starts with the natural voice by mistake.
+        effects.apply(.saved)
     }
 
     func setModifier(_ modifier: VoiceModifier) {
