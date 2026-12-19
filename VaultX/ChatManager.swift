@@ -81,6 +81,7 @@ final class ChatManager: ObservableObject {
     func listenToMessages(convID: String) {
         guard msgListeners[convID] == nil else { return }
         let identityKey = E2ECrypto.loadOrCreateIdentityKey()
+        let uid = myUID
 
         let listener = db
             .collection("conversations")
@@ -95,11 +96,13 @@ final class ChatManager: ObservableObject {
                     guard var msg = try? doc.data(as: VXMessage.self) else { continue }
 
                     // Attempt in-memory decryption
-                    msg.plaintext = (try? E2ECrypto.decrypt(
-                        cipherBase64:       msg.cipherBase64,
-                        ephemeralKeyBase64: msg.ephemeralKeyBase64,
-                        identityPrivateKey: identityKey
-                    )).flatMap { String(data: $0, encoding: .utf8) }
+                    if let payload = msg.payload(for: uid) {
+                        msg.plaintext = (try? E2ECrypto.decrypt(
+                            cipherBase64:       payload.cipherBase64,
+                            ephemeralKeyBase64: payload.ephemeralKeyBase64,
+                            identityPrivateKey: identityKey
+                        )).flatMap { String(data: $0, encoding: .utf8) }
+                    }
 
                     decrypted.append(msg)
                 }
@@ -137,6 +140,12 @@ final class ChatManager: ObservableObject {
             recipientPublicKey: recipientPubKey
         )
 
+        // Second copy for ourselves, since only the recipient can open the first one
+        let ownCopy = try E2ECrypto.encrypt(
+            plaintext: plainData,
+            recipientPublicKey: E2ECrypto.loadOrCreateIdentityKey().publicKey
+        )
+
         let convID  = Self.conversationID(uid1: myUID, uid2: recipient.id ?? "")
         let msgRef  = db.collection("conversations").document(convID)
                        .collection("messages").document()
@@ -146,6 +155,8 @@ final class ChatManager: ObservableObject {
             "senderUID":          myUID,
             "cipherBase64":       cipherBase64,
             "ephemeralKeyBase64": ephemeralKeyBase64,
+            "senderCipherBase64":       ownCopy.cipherBase64,
+            "senderEphemeralKeyBase64": ownCopy.ephemeralKeyBase64,
             "timestamp":          FieldValue.serverTimestamp()
         ]
         try await msgRef.setData(msgData)

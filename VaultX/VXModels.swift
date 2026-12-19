@@ -23,6 +23,8 @@
 //      senderUID:          String
 //      cipherBase64:       String
 //      ephemeralKeyBase64: String
+//      senderCipherBase64:       String?  (same text, encrypted for the sender)
+//      senderEphemeralKeyBase64: String?
 //      timestamp:          Timestamp
 //
 
@@ -80,6 +82,9 @@ struct VXMessage: Identifiable, Codable {
     var senderUID:          String
     var cipherBase64:       String
     var ephemeralKeyBase64: String
+    /// The sender's own copy. Missing on messages sent by older versions.
+    var senderCipherBase64:       String?
+    var senderEphemeralKeyBase64: String?
     @ServerTimestamp var timestamp: Timestamp?
 
     // Decrypted in memory — never written to Firestore
@@ -88,6 +93,15 @@ struct VXMessage: Identifiable, Codable {
     var date: Date { timestamp?.dateValue() ?? Date() }
 
     enum CodingKeys: String, CodingKey {
-        case id, senderUID, cipherBase64, ephemeralKeyBase64, timestamp
+        case id, senderUID, cipherBase64, ephemeralKeyBase64
+        case senderCipherBase64, senderEphemeralKeyBase64, timestamp
+    }
+
+    /// The encrypted copy that `uid` can open: their own copy if they sent it,
+    /// otherwise the recipient's. Nil if an older version sent it without one.
+    func payload(for uid: String?) -> (cipherBase64: String, ephemeralKeyBase64: String)? {
+        guard senderUID == uid else { return (cipherBase64, ephemeralKeyBase64) }
+        guard let senderCipherBase64, let senderEphemeralKeyBase64 else { return nil }
+        return (senderCipherBase64, senderEphemeralKeyBase64)
     }
 }
