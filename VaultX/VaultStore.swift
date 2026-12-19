@@ -46,7 +46,8 @@ final class VaultStore: ObservableObject {
     @Published private(set) var items:      [VaultItem]      = []
     @Published private(set) var mediaItems: [EncryptedMedia] = []
 
-    private var masterKey: SymmetricKey?
+    /// Published so views redraw on lock and unlock even when there are no items.
+    @Published private var masterKey: SymmetricKey?
 
     // MARK: Paths
 
