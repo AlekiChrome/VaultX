@@ -92,7 +92,7 @@ struct VaultView: View {
                 let key = auth.setupPIN(pin)
                 withAnimation { store.unlock(with: key) }
             }
-        } else if showPINEntry {
+        } else if showPINEntry || !auth.canUseBiometrics {
             PINEntryView(
                 validate: { pin in
                     guard let key = auth.unlockWithPIN(pin) else { return false }
@@ -100,7 +100,7 @@ struct VaultView: View {
                     withAnimation { store.unlock(with: key) }
                     return true
                 },
-                onCancel: { showPINEntry = false }
+                onCancel: auth.canUseBiometrics ? { showPINEntry = false } : nil
             )
         } else {
             VaultLockedView(

@@ -114,7 +114,7 @@ struct ContentView: View {
                 .padding(.horizontal, 24)
 
                 // Face ID / Touch ID button
-                if authManager.biometricsAvailable {
+                if authManager.canUseBiometrics {
                     Button(action: tryBiometrics) {
                         HStack(spacing: 8) {
                             Image(systemName: authManager.biometricType == .faceID
@@ -145,7 +145,7 @@ struct ContentView: View {
     }
 
     private func tryBiometrics() {
-        guard authManager.biometricsAvailable else { return }
+        guard authManager.canUseBiometrics else { return }
         Task {
             let key = await authManager.unlockWithBiometrics()
             if key != nil {

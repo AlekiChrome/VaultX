@@ -25,6 +25,9 @@ final class AuthManager: ObservableObject {
     /// True once any PIN has been configured.
     @Published private(set) var hasPIN: Bool
 
+    /// The Face ID / Touch ID switch in Settings. On until the user turns it off.
+    @Published private(set) var biometricsEnabled: Bool
+
     // MARK: Keychain keys
 
     private let kSalt       = "vaultx.salt"        // salt for the PIN-derived wrapping key
@@ -33,10 +36,13 @@ final class AuthManager: ObservableObject {
     private let kVaultKey   = "vaultx.vaultkey.bio"  // raw key bytes, readable only after Face ID / Touch ID
     private let kLegacyVaultKey = "vaultx.vaultkey"  // older unprotected copy, migrated on launch
 
+    private static let kBiometricsEnabled = "vaultx.biometricsEnabled"  // UserDefaults
+
     // MARK: Init
 
     init() {
         hasPIN = Keychain.load(key: "vaultx.salt") != nil
+        biometricsEnabled = UserDefaults.standard.object(forKey: Self.kBiometricsEnabled) as? Bool ?? true
         migrateLegacyVaultKey()
     }
 
@@ -44,7 +50,7 @@ final class AuthManager: ObservableObject {
     /// the biometric-protected item, then removes the unprotected copy.
     private func migrateLegacyVaultKey() {
         guard let raw = Keychain.load(key: kLegacyVaultKey) else { return }
-        Keychain.saveBiometricProtected(raw, key: kVaultKey)
+        if biometricsEnabled { Keychain.saveBiometricProtected(raw, key: kVaultKey) }
         Keychain.delete(key: kLegacyVaultKey)
     }
 
@@ -129,6 +135,8 @@ final class AuthManager: ObservableObject {
     /// Presents Face ID / Touch ID. On success, retrieves the vault key from
     /// the Keychain using the authenticated LAContext and returns it.
     func unlockWithBiometrics() async -> SymmetricKey? {
+        guard biometricsEnabled else { return nil }
+
         let ctx  = LAContext()
         var err: NSError?
 
@@ -154,10 +162,34 @@ final class AuthManager: ObservableObject {
     /// Stores the raw vault key bytes in Keychain behind Face ID / Touch ID so
     /// biometrics can retrieve it without the PIN. The item stops working if the
     /// enrolled biometrics change; the next PIN unlock stores it again.
+    /// Does nothing while the Face ID / Touch ID switch is off.
     func persistKeyForBiometrics(_ key: SymmetricKey) {
+        guard biometricsEnabled else { return }
         let raw = key.withUnsafeBytes { Data($0) }
         Keychain.saveBiometricProtected(raw, key: kVaultKey)
     }
+
+    // MARK: Biometric switch
+
+    /// Turns biometric unlock on. Needs the master key, so the caller asks for the PIN first.
+    func enableBiometrics(with masterKey: SymmetricKey) {
+        setBiometricsEnabled(true)
+        persistKeyForBiometrics(masterKey)
+    }
+
+    /// Turns biometric unlock off and removes the key it used.
+    func disableBiometrics() {
+        setBiometricsEnabled(false)
+        Keychain.delete(key: kVaultKey)
+    }
+
+    private func setBiometricsEnabled(_ enabled: Bool) {
+        biometricsEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: Self.kBiometricsEnabled)
+    }
+
+    /// True when the switch is on and the device can use Face ID / Touch ID.
+    var canUseBiometrics: Bool { biometricsEnabled && biometricsAvailable }
 
     // MARK: Biometric availability
 

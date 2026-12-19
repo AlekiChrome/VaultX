@@ -20,8 +20,6 @@ struct SettingsView: View {
 
     @Environment(\.dismiss) private var dismiss
 
-    @AppStorage("vaultx.biometricsEnabled") private var biometricsEnabled = false
-
     @State private var showSignOutConfirm    = false
     @State private var showModifierPicker    = false
     @State private var showCustomSheet       = false
@@ -73,10 +71,7 @@ struct SettingsView: View {
                             VStack(spacing: 0) {
 
                                 // Biometrics toggle
-                                BiometricsRow(
-                                    authManager:       authManager,
-                                    biometricsEnabled: $biometricsEnabled
-                                )
+                                BiometricsRow(authManager: authManager)
 
                                 Divider().background(Color.white.opacity(0.06)).padding(.leading, 56)
 
@@ -605,8 +600,16 @@ private struct SettingsRow: View {
 // MARK: - Biometrics Row
 
 private struct BiometricsRow: View {
-    let authManager:       AuthManager
-    @Binding var biometricsEnabled: Bool
+    @ObservedObject var authManager: AuthManager
+    @State private var showPINSheet = false
+
+    /// Turning the switch on asks for the PIN first; it only moves once that succeeds.
+    private var isOn: Binding<Bool> {
+        Binding(
+            get: { authManager.biometricsEnabled },
+            set: { $0 ? (showPINSheet = true) : authManager.disableBiometrics() }
+        )
+    }
 
     private var icon: String {
         authManager.biometricType == .faceID ? "faceid" : "touchid"
@@ -630,26 +633,61 @@ private struct BiometricsRow: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundColor(.white)
                 Text(authManager.biometricsAvailable
-                     ? (biometricsEnabled ? "Enabled for vault unlock" : "Tap to enable")
+                     ? (authManager.biometricsEnabled ? "Enabled for vault unlock" : "Tap to enable")
                      : "Not available on this device")
                     .font(.system(size: 12))
                     .foregroundColor(.white.opacity(0.4))
             }
             Spacer()
-            Toggle("", isOn: $biometricsEnabled)
+            Toggle("", isOn: isOn)
                 .labelsHidden()
                 .tint(.vxAccent)
                 .disabled(!authManager.biometricsAvailable)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 11)
-        .onChange(of: biometricsEnabled) { _, enabled in
-            guard enabled, authManager.biometricsAvailable else { return }
-            Task {
-                let ok = await authManager.unlockWithBiometrics()
-                if ok == nil {
-                    await MainActor.run { biometricsEnabled = false }
+        .sheet(isPresented: $showPINSheet) {
+            EnableBiometricsSheet(authManager: authManager, label: label)
+        }
+    }
+}
+
+// MARK: - Enable Biometrics Sheet
+
+private struct EnableBiometricsSheet: View {
+    let authManager: AuthManager
+    let label:       String
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack {
+            Color.vxBackground.ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                HStack {
+                    Button("Cancel") { dismiss() }
+                        .foregroundColor(.vxAccent)
+                        .fontWeight(.semibold)
+                        .padding()
+                    Spacer()
+                    Text("Turn On \(label)")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundColor(.white)
+                    Spacer()
+                    Color.clear.frame(width: 70, height: 44)
                 }
+                .padding(.top, 8)
+
+                PINEntryView(
+                    validate: { pin in
+                        guard let key = authManager.unlockWithPIN(pin) else { return false }
+                        authManager.enableBiometrics(with: key)
+                        return true
+                    },
+                    onCancel: nil,
+                    onSuccess: { dismiss() }
+                )
             }
         }
     }
