@@ -28,6 +28,9 @@ final class AuthManager: ObservableObject {
     /// The Face ID / Touch ID switch in Settings. On until the user turns it off.
     @Published private(set) var biometricsEnabled: Bool
 
+    /// Set while PIN entry is blocked after too many wrong attempts.
+    @Published private(set) var pinLockedUntil: Date?
+
     // MARK: Keychain keys
 
     private let kSalt       = "vaultx.salt"        // salt for the PIN-derived wrapping key
@@ -35,6 +38,7 @@ final class AuthManager: ObservableObject {
     private let kVerifier   = "vaultx.verifier"    // legacy: sentinel from before the master key existed
     private let kVaultKey   = "vaultx.vaultkey.bio"  // raw key bytes, readable only after Face ID / Touch ID
     private let kLegacyVaultKey = "vaultx.vaultkey"  // older unprotected copy, migrated on launch
+    private let kPINFailures = "vaultx.pinfailures"  // wrong-PIN count and block time, survives restarts
 
     private static let kBiometricsEnabled = "vaultx.biometricsEnabled"  // UserDefaults
 
@@ -43,6 +47,7 @@ final class AuthManager: ObservableObject {
     init() {
         hasPIN = Keychain.load(key: "vaultx.salt") != nil
         biometricsEnabled = UserDefaults.standard.object(forKey: Self.kBiometricsEnabled) as? Bool ?? true
+        pinLockedUntil = loadPINFailures().lockedUntil
         migrateLegacyVaultKey()
     }
 
@@ -64,6 +69,7 @@ final class AuthManager: ObservableObject {
         let masterKey = CryptoEngine.generateKey()
         storeMasterKey(masterKey, pin: pin)
         persistKeyForBiometrics(masterKey)
+        clearPINFailures()
         hasPIN = true
         return masterKey
     }
@@ -79,7 +85,19 @@ final class AuthManager: ObservableObject {
     // MARK: PIN Unlock
 
     /// Validates the PIN and returns the master vault key if correct, else nil.
+    /// Always nil while PIN entry is blocked, even for the right PIN.
     func unlockWithPIN(_ pin: String) -> SymmetricKey? {
+        if let until = pinLockedUntil, until > Date() { return nil }
+
+        guard let key = openMasterKey(with: pin) else {
+            recordPINFailure()
+            return nil
+        }
+        clearPINFailures()
+        return key
+    }
+
+    private func openMasterKey(with pin: String) -> SymmetricKey? {
         guard let salt = Keychain.load(key: kSalt) else { return nil }
 
         if let wrapped = Keychain.load(key: kWrappedKey) {
@@ -103,6 +121,45 @@ final class AuthManager: ObservableObject {
 
         storeMasterKey(legacyKey, pin: pin)
         return legacyKey
+    }
+
+    // MARK: Wrong PIN attempts
+
+    private struct PINFailures: Codable {
+        var count = 0
+        var lockedUntil: Date?
+    }
+
+    /// Five free attempts, then each further wrong PIN blocks entry for longer.
+    private static func lockout(afterFailures count: Int) -> TimeInterval? {
+        switch count {
+        case ..<5: return nil
+        case 5:    return 30
+        case 6:    return 60
+        case 7:    return 5 * 60
+        case 8:    return 15 * 60
+        default:   return 60 * 60
+        }
+    }
+
+    private func loadPINFailures() -> PINFailures {
+        guard let data = Keychain.load(key: kPINFailures),
+              let saved = try? JSONDecoder().decode(PINFailures.self, from: data)
+        else { return PINFailures() }
+        return saved
+    }
+
+    private func recordPINFailure() {
+        var failures = loadPINFailures()
+        failures.count += 1
+        failures.lockedUntil = Self.lockout(afterFailures: failures.count).map { Date().addingTimeInterval($0) }
+        if let data = try? JSONEncoder().encode(failures) { Keychain.save(data, key: kPINFailures) }
+        pinLockedUntil = failures.lockedUntil
+    }
+
+    private func clearPINFailures() {
+        Keychain.delete(key: kPINFailures)
+        pinLockedUntil = nil
     }
 
     // MARK: Master key storage

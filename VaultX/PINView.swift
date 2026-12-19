@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import Combine
 
 // MARK: - PIN Setup View
 
@@ -116,10 +117,25 @@ struct PINEntryView: View {
     /// Optional: called after a successful validation (for flows that don't remove the view).
     var onSuccess: (() -> Void)? = nil
 
+    @EnvironmentObject private var auth: AuthManager
+
     @State private var pin = ""
     @State private var shakeOffset: CGFloat = 0
-    @State private var wrongAttempts = 0
     @State private var showError = false
+    @State private var now = Date()
+
+    private let clock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    /// Seconds left before another PIN can be tried, or 0.
+    private var secondsBlocked: Int {
+        guard let until = auth.pinLockedUntil else { return 0 }
+        return max(0, Int(until.timeIntervalSince(now).rounded(.up)))
+    }
+
+    private var blockedMessage: String {
+        let time = Duration.seconds(secondsBlocked).formatted(.time(pattern: .minuteSecond))
+        return "Too many attempts. Try again in \(time)"
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -140,8 +156,8 @@ struct PINEntryView: View {
                     .font(.system(size: 26, weight: .black, design: .rounded))
                     .foregroundColor(.white)
 
-                if showError {
-                    Text(wrongAttempts >= 5 ? "Too many attempts" : "Incorrect PIN")
+                if showError || secondsBlocked > 0 {
+                    Text(secondsBlocked > 0 ? blockedMessage : "Incorrect PIN")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(.vxRed)
                         .transition(.opacity)
@@ -154,6 +170,8 @@ struct PINEntryView: View {
                 .padding(.bottom, 36)
 
             PINPad(pin: $pin, maxDigits: 6, onComplete: handleComplete)
+                .disabled(secondsBlocked > 0)
+                .opacity(secondsBlocked > 0 ? 0.35 : 1)
 
             if let cancel = onCancel {
                 Button("Use Face ID instead", action: cancel)
@@ -166,6 +184,7 @@ struct PINEntryView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.vxBackground)
+        .onReceive(clock) { now = $0 }
     }
 
     private func handleComplete() {
@@ -175,7 +194,7 @@ struct PINEntryView: View {
             onSuccess?()
             // If no onSuccess provided, parent handles unlock by removing this view
         } else {
-            wrongAttempts += 1
+            now = Date()
             showError = true
             shakeAnimation()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
