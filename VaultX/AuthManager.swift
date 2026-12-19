@@ -30,12 +30,22 @@ final class AuthManager: ObservableObject {
     private let kSalt       = "vaultx.salt"        // salt for the PIN-derived wrapping key
     private let kWrappedKey = "vaultx.wrappedkey"  // master vault key, sealed with the PIN-derived key
     private let kVerifier   = "vaultx.verifier"    // legacy: sentinel from before the master key existed
-    private let kVaultKey   = "vaultx.vaultkey"    // raw key bytes stored for biometric retrieval
+    private let kVaultKey   = "vaultx.vaultkey.bio"  // raw key bytes, readable only after Face ID / Touch ID
+    private let kLegacyVaultKey = "vaultx.vaultkey"  // older unprotected copy, migrated on launch
 
     // MARK: Init
 
     init() {
         hasPIN = Keychain.load(key: "vaultx.salt") != nil
+        migrateLegacyVaultKey()
+    }
+
+    /// Moves a vault key saved by older builds (no biometric protection) into
+    /// the biometric-protected item, then removes the unprotected copy.
+    private func migrateLegacyVaultKey() {
+        guard let raw = Keychain.load(key: kLegacyVaultKey) else { return }
+        Keychain.saveBiometricProtected(raw, key: kVaultKey)
+        Keychain.delete(key: kLegacyVaultKey)
     }
 
     // MARK: PIN Setup
@@ -133,18 +143,20 @@ final class AuthManager: ObservableObject {
 
         guard ok else { return nil }
 
-        // Retrieve the raw key bytes stored after the last successful PIN unlock
-        guard let rawKey = Keychain.load(key: kVaultKey) else { return nil }
+        // Read the protected key with the context Face ID just authenticated,
+        // so the Keychain itself enforces biometrics without a second prompt.
+        guard let rawKey = Keychain.load(key: kVaultKey, context: ctx) else { return nil }
         return SymmetricKey(data: rawKey)
     }
 
     // MARK: Persist key for biometrics
 
-    /// Stores the raw vault key bytes in Keychain so Face ID can retrieve it
-    /// without requiring the PIN to be re-entered next time.
+    /// Stores the raw vault key bytes in Keychain behind Face ID / Touch ID so
+    /// biometrics can retrieve it without the PIN. The item stops working if the
+    /// enrolled biometrics change; the next PIN unlock stores it again.
     func persistKeyForBiometrics(_ key: SymmetricKey) {
         let raw = key.withUnsafeBytes { Data($0) }
-        Keychain.save(raw, key: kVaultKey)
+        Keychain.saveBiometricProtected(raw, key: kVaultKey)
     }
 
     // MARK: Biometric availability
@@ -175,6 +187,42 @@ struct Keychain {
         ]
         SecItemDelete(query as CFDictionary)
         SecItemAdd(query as CFDictionary, nil)
+    }
+
+    /// Saves data that can only be read after Face ID / Touch ID succeeds with
+    /// the currently enrolled biometrics, on this device, while a passcode is set.
+    @discardableResult
+    static func saveBiometricProtected(_ data: Data, key: String) -> Bool {
+        delete(key: key)
+
+        guard let access = SecAccessControlCreateWithFlags(
+            nil,
+            kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
+            .biometryCurrentSet,
+            nil
+        ) else { return false }
+
+        let query: [CFString: Any] = [
+            kSecClass:             kSecClassGenericPassword,
+            kSecAttrAccount:       key,
+            kSecValueData:         data,
+            kSecAttrAccessControl: access
+        ]
+        return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
+    }
+
+    /// Reads a biometric-protected item using an already authenticated context.
+    static func load(key: String, context: LAContext) -> Data? {
+        let query: [CFString: Any] = [
+            kSecClass:                    kSecClassGenericPassword,
+            kSecAttrAccount:              key,
+            kSecReturnData:               true,
+            kSecMatchLimit:               kSecMatchLimitOne,
+            kSecUseAuthenticationContext: context
+        ]
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess else { return nil }
+        return result as? Data
     }
 
     static func load(key: String) -> Data? {

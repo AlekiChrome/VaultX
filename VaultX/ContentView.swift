@@ -96,7 +96,11 @@ struct ContentView: View {
                 }
 
                 PINEntryView(
-                    validate:  { pin in authManager.unlockWithPIN(pin) != nil },
+                    validate:  { pin in
+                        guard let key = authManager.unlockWithPIN(pin) else { return false }
+                        authManager.persistKeyForBiometrics(key)
+                        return true
+                    },
                     onCancel:  nil,
                     onSuccess: { withAnimation(.easeInOut(duration: 0.3)) { isUnlocked = true } }
                 )

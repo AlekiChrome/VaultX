@@ -92,6 +92,7 @@ struct VaultView: View {
             PINEntryView(
                 validate: { pin in
                     guard let key = auth.unlockWithPIN(pin) else { return false }
+                    auth.persistKeyForBiometrics(key)
                     withAnimation { store.unlock(with: key) }
                     return true
                 },
