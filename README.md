@@ -17,6 +17,14 @@ Built by [Candice Agard](https://www.linkedin.com/in/candiceagard/) with SwiftUI
 - **Encrypted texts:** lock a message with a passphrase and send it by regular SMS.
 - **Your choice of lock:** pick an encryption level, or build your own from two ciphers.
 
+## Wireframes
+
+Six main screens, first as plain layout, then in VaultX's own colors.
+
+| Lo-fi | Hi-fi |
+|---|---|
+| [![Lo-fi wireframes of six VaultX screens: create a PIN, home, vault, encrypt a message, private chat and encrypted call](docs/lo-fi-wireframes.png)](docs/lo-fi-wireframes.png) | [![The same six screens in full color](docs/hi-fi-wireframes.png)](docs/hi-fi-wireframes.png) |
+
 ## How the locks work
 
 1. A random 256-bit master key protects the vault. It is made on the phone.
