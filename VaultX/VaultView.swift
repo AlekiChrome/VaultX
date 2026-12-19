@@ -18,6 +18,7 @@ struct VaultView: View {
     @State private var selectedCategory: VaultCategory? = nil
     @State private var showingAddItem   = false
     @State private var showPINEntry     = false
+    @State private var openItem:        VaultItem?
 
     var filtered: [VaultItem] {
         store.items.filter { item in
@@ -74,6 +75,9 @@ struct VaultView: View {
             .searchable(text: $searchText, prompt: "Search vault")
             .sheet(isPresented: $showingAddItem) {
                 AddItemView()
+            }
+            .sheet(item: $openItem) { item in
+                VaultItemDetailView(item: item)
             }
         }
     }
@@ -139,7 +143,10 @@ struct VaultView: View {
 
                     } else {
                         ForEach(filtered) { item in
-                            VaultItemRow(item: item)
+                            Button(action: { openItem = item }) {
+                                VaultItemRow(item: item)
+                            }
+                            .buttonStyle(.plain)
                             Divider()
                                 .background(Color.white.opacity(0.06))
                                 .padding(.leading, 82)

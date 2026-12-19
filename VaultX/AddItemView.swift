@@ -14,6 +14,8 @@ struct AddItemView: View {
     @State private var category: VaultCategory = .password
     @State private var title    = ""
     @State private var subtitle = ""
+    @State private var password = ""
+    @State private var showPassword = false
     @State private var body_    = ""     // notes body / extra detail
     @State private var saveError: String?
     @State private var isSaving = false
@@ -35,6 +37,11 @@ struct AddItemView: View {
                             fieldRow(label: "Title", placeholder: titlePlaceholder, text: $title)
                             Divider().background(Color.white.opacity(0.07)).padding(.leading, 20)
                             fieldRow(label: subtitleLabel, placeholder: subtitlePlaceholder, text: $subtitle)
+
+                            if category == .password {
+                                Divider().background(Color.white.opacity(0.07)).padding(.leading, 20)
+                                passwordField
+                            }
 
                             if category == .note || category == .document {
                                 Divider().background(Color.white.opacity(0.07)).padding(.leading, 20)
@@ -143,6 +150,35 @@ struct AddItemView: View {
         .padding(.vertical, 15)
     }
 
+    private var passwordField: some View {
+        HStack(spacing: 12) {
+            Text("Password")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(.white.opacity(0.4))
+                .frame(width: 72, alignment: .leading)
+            Group {
+                if showPassword {
+                    TextField("password", text: $password)
+                } else {
+                    SecureField("password", text: $password)
+                }
+            }
+            .font(.system(size: 15))
+            .foregroundColor(.white)
+            .autocorrectionDisabled()
+            .textInputAutocapitalization(.never)
+            Button(action: { showPassword.toggle() }) {
+                Image(systemName: showPassword ? "eye.slash" : "eye")
+                    .font(.system(size: 14))
+                    .foregroundColor(.white.opacity(0.4))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(showPassword ? "Hide password" : "Show password")
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 15)
+    }
+
     private var notesField: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Notes")
@@ -220,11 +256,23 @@ struct AddItemView: View {
         saveError  = nil
 
         // For note/document, use the body as the subtitle if subtitle is blank
-        let sub = subtitle.isEmpty
+        let usesNotes = category == .note || category == .document
+        let sub = subtitle.isEmpty && usesNotes
             ? String(body_.prefix(60))
             : subtitle
 
-        let item = VaultItem(title: title, subtitle: sub, category: category)
+        let content: String
+        switch category {
+        case .password:        content = password
+        case .note, .document: content = body_
+        case .card:            content = ""
+        }
+
+        let item = VaultItem(
+            title: title, subtitle: sub,
+            content: content.isEmpty ? nil : content,
+            category: category
+        )
 
         do {
             try store.addItem(item)

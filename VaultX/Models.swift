@@ -67,6 +67,9 @@ struct VaultItem: Identifiable, Codable {
     let id:        UUID
     let title:     String
     let subtitle:  String
+    /// The password, or the full text of a note or document.
+    /// Nil for items saved before this field existed.
+    let content:   String?
     let category:  VaultCategory
     var isFavorite: Bool
     let dateAdded:  Date
@@ -75,12 +78,14 @@ struct VaultItem: Identifiable, Codable {
         id:         UUID          = UUID(),
         title:      String,
         subtitle:   String,
+        content:    String?       = nil,
         category:   VaultCategory,
         isFavorite: Bool          = false
     ) {
         self.id         = id
         self.title      = title
         self.subtitle   = subtitle
+        self.content    = content
         self.category   = category
         self.isFavorite = isFavorite
         self.dateAdded  = Date()
